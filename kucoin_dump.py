@@ -15,7 +15,6 @@ from datetime import datetime, timedelta
 SPOT_SYMBOLS_URL = "https://api.kucoin.com/api/v1/symbols"
 FUTURES_CONTRACTS_URL = "https://api-futures.kucoin.com/api/v1/contracts/active"
 
-
 @dataclass
 class Instrument:
     instId: str
@@ -66,7 +65,7 @@ class KucoinDumper:
         base: Optional[str | List[str]] = None,
         quote: Optional[str | List[str]] = None,
     ) -> list[Instrument]:
-        status, data = http_get_json(SPOT_SYMBOLS_URL)
+        status, data = KucoinDumper.http_get_json(SPOT_SYMBOLS_URL)
         if status != 200 or "data" not in data:
             raise RuntimeError(f"拉取现货 symbols 失败，HTTP {status}")
 
@@ -157,7 +156,6 @@ class KucoinDumper:
         self,
         start: datetime,
         end: datetime,
-        all_daily: bool = False,
     ) -> list[datetime]:
         daily_dates = []
         current = start
@@ -187,6 +185,9 @@ class KucoinDumper:
 
         file_date = date.strftime("%Y-%m-%d")
 
+        if time_type == "spot":
+            inst_id = inst_id.replace("-", "")
+
         if data_type == "klines":
             file = f"{inst_id}-{freq}-{file_date}.zip"
             url = f"{base_url}/{time_type}/daily/{data_type}/{inst_id}/{freq}/{file}"
@@ -207,7 +208,6 @@ class KucoinDumper:
         info: Optional[list[Instrument]] = None,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
-        all_daily: bool = True,
         concurrency: int = 5,
     ):
         asyncio.run(
@@ -216,7 +216,6 @@ class KucoinDumper:
                 info,
                 start_date,
                 end_date,
-                all_daily=all_daily,
                 concurrency=concurrency,
                 freq=freq,
             )
@@ -228,7 +227,6 @@ class KucoinDumper:
         info: Optional[list[Instrument]] = None,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
-        all_daily: bool = True,
         concurrency: int = 5,
         freq: Literal["1m", "5m", "15m", "1h", "8h", "12h", "1d"] = "1d",
     ):
@@ -246,13 +244,12 @@ class KucoinDumper:
         for inst in tqdm(info, desc="Instruments", unit="inst"):
             inst_start = (
                 start_date
-                if start_date and start_date > self._get_start(inst, data_type)
+                if start_date is not None
                 else self._get_start(inst, data_type)
             )
             daily_dates = self._generate_dates(
                 inst_start,
                 end_date,
-                all_daily,
             )
 
             tasks = []
@@ -292,6 +289,7 @@ class KucoinDumper:
     async def _download_file(
         self, inst_id: str, url: str, file: str, data_type: str, freq: str
     ):
+        inst_id = inst_id.replace("-", "")
         if data_type == "klines" :
             zip_path = os.path.join(self._save_dir, data_type, inst_id, freq, file)
         else:
@@ -386,12 +384,6 @@ class KucoinDumper:
             # created_time	The unix timestamp (in milliseconds) of when the trade was created.
 
             # Read CSV with unknown columns first to check column count
-            temp_df = pl.read_csv(
-                csv_data,
-                skip_rows=1,
-                has_header=False,
-            )
-
             df = pl.read_csv(
                     csv_data,
                     skip_rows=1,
@@ -442,14 +434,15 @@ if __name__ == "__main__":
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
     dumper = KucoinDumper(
-        inst_type="futures",
-        base=["1000000MOG", "ASTER"],
+        inst_type="spot",
+        base=["ADA","1000000MOG", "ASTER","1CAT"],
         quote="USDT",
-        save_dir="C:\\repos\\okx-data-dump\\share\\kucoin_data",
+        save_dir="C:\\repos\\kucoin_data",
         redownload=True,
     )
     dumper.dump(
-        data_type="fundingRates",
-        end_date=datetime(2025, 8, 14),
-        freq="1d",
+        data_type="klines", 
+        start_date=datetime(2025, 5, 11),
+        end_date=datetime(2025, 5, 14),
+        freq="1d", #klines only
     )
